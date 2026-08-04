@@ -23,6 +23,20 @@ Major features:
 go get github.com/peterldowns/testy@latest
 ```
 
+To copy `check` and `assert` into your own module so you can add project-specific
+helpers alongside them:
+
+```shell
+# Run from anywhere inside your Go module. The destination is relative to its root.
+/path/to/testy/install.sh pkg/testy
+```
+
+The destination defaults to `pkg/testy`. Set `TESTY_REF` to install a tag or
+commit instead of `main`. Running the installer again updates Testy's files but
+does not remove custom helper files. The copied packages continue to use the
+upstream `github.com/peterldowns/testy/common` package; run `go mod tidy` after
+installing.
+
 ## Documentation
 - [The github README, https://github.com/peterldowns/testy](https://github.com/peterldowns/testy)
 - [The go.dev docs, pkg.go.dev/github.com/peterldowns/testy](https://pkg.go.dev/github.com/peterldowns/testy)
