@@ -105,7 +105,13 @@ func runSync(args []string) error {
 	return nil
 }
 
+// GoReleaser sets this for release and snapshot binaries.
+var releaseVersion string
+
 func toolVersion() string {
+	if releaseVersion != "" {
+		return releaseVersion
+	}
 	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
 		return bi.Main.Version
 	}
@@ -126,9 +132,10 @@ func cleanDest(dest string) (string, error) {
 			return "", fmt.Errorf("unsafe destination component %q", part)
 		}
 		for _, c := range part {
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~+", c)) {
-				return "", fmt.Errorf("invalid character %q in destination %q", c, dest)
+			if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~+", c) {
+				continue
 			}
+			return "", fmt.Errorf("invalid character %q in destination %q", c, dest)
 		}
 	}
 	cleaned := path.Clean(dest)
@@ -229,9 +236,8 @@ func transform(src []byte, importBase string) ([]byte, error) {
 			spec.Path.Value = strconv.Quote(importBase + strings.TrimPrefix(p, upstream))
 		}
 	}
-	var buf bytes.Buffer
-	buf.WriteString(syncHeader)
-	if err := format.Node(&buf, fset, file); err != nil {
+	buf := bytes.NewBufferString(syncHeader)
+	if err := format.Node(buf, fset, file); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil

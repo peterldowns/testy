@@ -3,10 +3,8 @@
     "**/.git": true,
     "**/.DS_Store": true,
     "**/__debug_bin": true,
-    ".go/": true,
-    ".toolchain/": true,
     "bin": true,
-    "result": true,
+    "dist": true,
     "tmp": true
   },
   "explorer.expandSingleFolderWorkspaces": true,
@@ -14,7 +12,7 @@
   "go.coverOnSingleTest": true,
   "go.coverOnSingleTestFile": true,
   "go.lintTool": "golangci-lint",
-  "go.lintFlags": ["--config=${workspaceFolder}/.golangci.yaml", "--fast", "--fix"],
+  "go.lintFlags": ["--config=${workspaceFolder}/.golangci.yaml", "--fast-only"],
   "go.lintOnSave": "package",
   "go.testEnvVars": {},
   "go.testFlags": ["-tags", "manual"],
@@ -27,11 +25,7 @@
   "gopls": {
     "buildFlags": ["-tags", "manual"],
     "formatting.gofumpt": true,
-    "formatting.local": "github.com/peterldowns/check",
-    "build.directoryFilters": [
-      "-.toolchain",
-      "-.direnv"
-    ]
+    "formatting.local": "github.com/peterldowns/testy"
   },
   "[go]": {
     "editor.formatOnSave": true

@@ -10,7 +10,6 @@ import (
 
 func pairModule(t *testing.T, dest string) string {
 	t.Helper()
-	t.Setenv("GOWORK", "off")
 	root := t.TempDir()
 	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/app\n\ngo 1.21\n")
 	dir := filepath.Join(root, dest)
@@ -35,6 +34,7 @@ func pairModule(t *testing.T, dest string) string {
 }
 
 func TestGeneratePairs(t *testing.T) {
+	t.Setenv("GOWORK", "off")
 	dir := pairModule(t, "internal/testy")
 	for _, sub := range []string{"left", "right"} {
 		if err := os.Mkdir(filepath.Join(dir, sub), 0o755); err != nil {
@@ -129,6 +129,7 @@ func TestConsumer(t *testing.T) {
 }
 
 func TestPairMismatch(t *testing.T) {
+	t.Setenv("GOWORK", "off")
 	dir := pairModule(t, ".")
 	writeFile(t, filepath.Join(dir, "check/check.go"), `package check
 func Match[T ~int](t int, values ...T) bool { return true }
@@ -150,6 +151,7 @@ func Match[T ~int](t int, values ...T) bool { return true }
 }
 
 func TestGenerateProtectsEdits(t *testing.T) {
+	t.Setenv("GOWORK", "off")
 	dir := pairModule(t, "custom")
 	args := []string{"custom"}
 	writeFile(t, filepath.Join(dir, "check/check.go"), `package check

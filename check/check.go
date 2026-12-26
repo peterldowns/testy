@@ -190,7 +190,7 @@ func NotErrorAs(t common.T, err error, target any) bool {
 func checkErrorAs(t common.T, err error, target any, want bool) bool {
 	t.Helper()
 	ptr := reflect.ValueOf(target)
-	if ptr.Kind() != reflect.Ptr || ptr.IsNil() ||
+	if ptr.Kind() != reflect.Pointer || ptr.IsNil() ||
 		(ptr.Type().Elem().Kind() != reflect.Interface && !ptr.Type().Elem().Implements(reflect.TypeOf((*error)(nil)).Elem())) {
 		t.Error(fmt.Sprintf("expected a non-nil pointer to an error type or interface, received %T", target))
 		return false
@@ -361,7 +361,7 @@ func isNil(object any) bool {
 		reflect.Func,
 		reflect.Interface,
 		reflect.Map,
-		reflect.Ptr,
+		reflect.Pointer,
 		reflect.Slice,
 		reflect.UnsafePointer:
 		return value.IsNil()

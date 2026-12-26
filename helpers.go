@@ -49,7 +49,7 @@ func EquateErrorMessages() cmp.Option {
 func nilError(err any) bool {
 	v := reflect.ValueOf(err)
 	switch v.Kind() {
-	case reflect.Chan, reflect.Func, reflect.Map, reflect.Ptr, reflect.Slice:
+	case reflect.Chan, reflect.Func, reflect.Map, reflect.Pointer, reflect.Slice:
 		return v.IsNil()
 	default:
 		return false

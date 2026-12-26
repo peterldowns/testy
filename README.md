@@ -26,14 +26,19 @@ If the handler rejects the request, `assert` stops the test with `t.FailNow`. Ot
 
 ## Bring Testy into your module
 
-The CLI hasn't been released yet. Build it from this checkout, then run it inside the module that owns your tests:
+For a [release](https://github.com/peterldowns/testy/releases) that includes the CLI, replace `vX.Y.Z` with its tag in `go install github.com/peterldowns/testy/cmd/testy@vX.Y.Z`. Alternatively, download the matching `testy-<os>-<arch>` binary, verify it against `checksums.txt`, and install it as `testy` on your `PATH`.
+
+For the current checkout, including changes not yet released, build from source:
 
 ```sh
-# From the Testy repository root:
 tools=$(mktemp -d)
 go build -o "$tools/testy" ./cmd/testy
 export PATH="$tools:$PATH"
+```
 
+Then run the CLI inside the module that owns your tests:
+
+```sh
 cd /path/to/your/module
 testy sync
 go mod tidy
@@ -77,7 +82,7 @@ Watch for import cycles. If `check` imports `orders`, an in-package `orders` tes
 
 ## Upgrade and review
 
-Build the CLI from the revision you want, then run:
+Install or build the CLI at the revision you want, then run:
 
 ```sh
 testy sync --diff       # preview changes
@@ -131,3 +136,28 @@ assert.Equal(testy.Comment(t, "order %d", id), want, got)
 - Review `go-cmp` behavior for `Equal` methods and unexported fields. Don't ignore fields just to make the test pass.
 
 There is no AST codemod. Migrate one package at a time using [the migration skill](SKILL.md). `testy skill` prints `SKILL.md`; synced projects also have `TESTY_SKILL.md`.
+
+## Development
+
+Install [mise](https://mise.jdx.dev/), review the repository configuration, then run `mise trust` and `mise install` from the repository root.
+
+```sh
+mise run build                 # bin/testy
+mise run test                  # run tests with the race detector
+mise run test -- ./cmd/testy -run TestSync
+mise run lint                  # golangci-lint and Testy's wrapper checks
+mise run tidy                  # update Go module files
+mise run snapshot              # build local release artifacts in dist/ without publishing
+```
+
+On pull requests and pushes to `main`, CI runs the build, tests, lint, and tidy tasks and checks that lint and tidy leave the checkout clean.
+
+## Releasing
+
+The Go library and CLI share one module and one `vX.Y.Z` tag. There is no separate `cmd/testy` tag.
+
+1. Run `mise run update-version vX.Y.Z` with the new version. Commit the resulting `VERSION` file (which contains `X.Y.Z` without the `v`) and merge through CI.
+2. From a clean checkout of the merged commit, run `mise run tag`. This creates only the local tag.
+3. Push that tag with `git push origin "v$(cat VERSION)"`.
+
+Pushing a `v*` tag triggers the release workflow. It checks the tag against `VERSION` before GoReleaser publishes a GitHub release with raw macOS and Linux binaries for amd64 and arm64 and SHA-256 checksums. The same tag selects the library with `go get github.com/peterldowns/testy@vX.Y.Z`.

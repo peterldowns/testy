@@ -107,7 +107,7 @@ func TestNoFailuresCallsThunks(t *testing.T) {
 			check.Nil(t, err)
 			res, err := dummyAdd(-1, 1)
 			check.Nil(t, err)
-			check.True(t, 0 == res)
+			check.True(t, res == 0)
 			calledFirst = true
 		}, func() {
 			calledSecond = true
@@ -174,7 +174,7 @@ func TestNoErrorsCallsThunks(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			check.True(t, 0 == res)
+			check.True(t, res == 0)
 
 			calledFirst = true
 			return nil

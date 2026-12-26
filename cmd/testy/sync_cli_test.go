@@ -40,7 +40,8 @@ require github.com/google/go-cmp v0.7.0
 		t.Helper()
 		cmd := exec.Command(bin, append([]string{"-test.run=^TestSyncCLI$", "--"}, args...)...)
 		cmd.Dir = cwd
-		cmd.Env = append(env, "TESTY_SYNC_CLI_CHILD=1")
+		cmd.Env = env
+		cmd.Env = append(cmd.Env, "TESTY_SYNC_CLI_CHILD=1")
 		output, err := cmd.CombinedOutput()
 		if (err == nil) != success {
 			t.Fatalf("testy %v: %v\n%s", args, err, output)
