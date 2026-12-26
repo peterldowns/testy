@@ -23,6 +23,10 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           version: "2026.11.16"
+      - name: Verify release commit
+        run: |
+          mise run test
+          mise run lint
       - name: Publish GitHub release
         run: mise exec -- goreleaser release --clean
         env:

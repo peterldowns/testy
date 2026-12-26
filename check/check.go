@@ -151,7 +151,7 @@ func NoError(t common.T, err error) bool {
 	if err == nil {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected <nil> error, received %v", err))
+	t.Error(fmt.Sprintf("expected <nil> error, received %s", formatError(err)))
 	return false
 }
 
@@ -161,7 +161,7 @@ func ErrorIs(t common.T, err, target error) bool {
 	if errors.Is(err, target) {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected errors.Is(err, target) to be true\n   err: %v\n target: %v", err, target))
+	t.Error(fmt.Sprintf("expected errors.Is(err, target) to be true\n   err: %s\n target: %s", formatError(err), formatError(target)))
 	return false
 }
 
@@ -171,7 +171,7 @@ func NotErrorIs(t common.T, err, target error) bool {
 	if !errors.Is(err, target) {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected errors.Is(err, target) to be false\n   err: %v\n target: %v", err, target))
+	t.Error(fmt.Sprintf("expected errors.Is(err, target) to be false\n   err: %s\n target: %s", formatError(err), formatError(target)))
 	return false
 }
 
@@ -198,7 +198,7 @@ func checkErrorAs(t common.T, err error, target any, want bool) bool {
 	if errors.As(err, target) == want {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected errors.As(err, target) to be %t\n   err: %v (%T)\n target type: %s", want, err, err, ptr.Type().Elem()))
+	t.Error(fmt.Sprintf("expected errors.As(err, target) to be %t\n   err: %s (%T)\n target type: %s", want, formatError(err), err, ptr.Type().Elem()))
 	return false
 }
 
@@ -208,7 +208,7 @@ func EqualError(t common.T, err error, message string) bool {
 	if !isNil(err) && err.Error() == message {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected error message %q, received %v", message, err))
+	t.Error(fmt.Sprintf("expected error message %q, received %s", message, formatError(err)))
 	return false
 }
 
@@ -218,8 +218,18 @@ func ErrorContains(t common.T, err error, substr string) bool {
 	if !isNil(err) && strings.Contains(err.Error(), substr) {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected error message to contain %q, received %v", substr, err))
+	t.Error(fmt.Sprintf("expected error message to contain %q, received %s", substr, formatError(err)))
 	return false
+}
+
+func formatError(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	if isNil(err) {
+		return fmt.Sprintf("(%T)(nil)", err)
+	}
+	return err.Error()
 }
 
 // Contains passes if s contains substr.

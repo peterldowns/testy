@@ -77,6 +77,26 @@ func TestErrorChainAndMessages(t *testing.T) {
 	softFailure(t, func(mt common.T) bool { return check.EqualError(mt, nil, "") }, "<nil>")
 }
 
+type derefError struct{ msg string }
+
+func (e *derefError) Error() string { return e.msg }
+
+func TestTypedNilErrorDiagnostics(t *testing.T) {
+	t.Parallel()
+	var typedNil *derefError
+	var err error = typedNil
+	for _, run := range []func(common.T) bool{
+		func(mt common.T) bool { return check.NoError(mt, err) },
+		func(mt common.T) bool { return check.EqualError(mt, err, "boom") },
+		func(mt common.T) bool { return check.ErrorContains(mt, err, "boom") },
+	} {
+		msg := softFailure(t, run, "(*check_test.derefError)(nil)")
+		if strings.Contains(msg, "PANIC") {
+			t.Errorf("typed nil formatting panicked: %q", msg)
+		}
+	}
+}
+
 func TestElementsMatch(t *testing.T) {
 	t.Parallel()
 	check.ElementsMatch(t, []int{}, nil)
@@ -131,10 +151,12 @@ func TestKeysSubstringsAndZeroValues(t *testing.T) {
 	check.Contains(t, "hello", "ell")
 	check.Zero(t, struct{ values []int }{})
 	check.Zero[any](t, nil)
+	check.NotZero[any](t, int64(0))
 	check.NotZero(t, []int{})
 	check.NotZero(t, new(int))
 	softFailure(t, func(mt common.T) bool { return check.HasKey(mt, entries(nil), 7) }, "7")
 	softFailure(t, func(mt common.T) bool { return check.Contains(mt, "hello", "HELLO") }, "hello", "HELLO")
 	softFailure(t, func(mt common.T) bool { return check.Zero(mt, []int{}) }, "zero")
+	softFailure(t, func(mt common.T) bool { return check.Zero[any](mt, int64(0)) }, "zero")
 	softFailure(t, func(mt common.T) bool { return check.NotZero(mt, []int(nil)) }, "zero")
 }

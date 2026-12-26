@@ -228,9 +228,10 @@ in `internal/testy`. It doesn't copy the CLI or your own helpers from another
 project. Your tests depend on go-cmp, not the upstream Testy module.
 
 Commit the whole `internal/testy` directory, including the copied tests,
-`.testy-sync.json`, `TESTY_LICENSE`, `TESTY_SKILL.md`, your helpers and generated
-wrappers. Commit the changes to `go.mod` and `go.sum`, too. That's it. Nobody
-else needs to install the CLI to run `go test`.
+`.testy-sync.json` (note the leading dot: `git add internal/testy`, not
+`internal/testy/*`), `TESTY_LICENSE`, `TESTY_SKILL.md`, your helpers and
+generated wrappers. Commit the changes to `go.mod` and `go.sum`, too. That's
+it. Nobody else needs to install the CLI to run `go test`.
 
 `sync`, `generate` and `lint` take an optional destination, relative to the
 **module root** even if you're in a subdirectory. For instance, use `testy sync
@@ -277,9 +278,10 @@ module. Alternatively, verify the matching `testy-<os>-<arch>` binary against
 ## Moving a package off Testify
 
 **Don't just change the import path of `assert`.** You've just made every one
-of those checks fatal, and a passing test won't tell you that. Testify `assert`
-becomes `check`; Testify `require` becomes `assert`. Alias one of the imports
-if you need both libraries in a file. Leave mocks and suites alone.
+of those checks fatal, and a passing test won't tell you that. Convert a file
+in order: Testify `assert` becomes `check` first, then Testify `require`
+becomes `assert` second. Alias one of the imports if you need both libraries
+in a file. Leave mocks and suites alone.
 
 There's no codemod. [SKILL.md](SKILL.md) is the migration checklist. `testy skill`
 prints it; `sync` copies it to `TESTY_SKILL.md`. Look for `New(t)` receivers,
@@ -300,8 +302,12 @@ suite methods, import aliases, dot imports and your own wrappers, too.
 - **Deep comparisons.** go-cmp uses applicable `Equal` methods (notably
   `time.Time.Equal`) and can panic on unexported fields, even inside a slice
   of errors made with `errors.New`. Decide whether you want `ErrorIs`,
-  `ErrorAs`, `EqualError` or `ErrorContains`. Two unrelated errors can have the
-  same message. Don't ignore a field or switch to a substring just to get a pass.
+  `ErrorAs`, `EqualError`, `ErrorContains`, `cmpopts.EquateErrors()` (for
+  `errors.Is` inside structs or slices), or `testy.EquateErrorMessages()`. For
+  your own structs or protobufs with unexported fields, reach for
+  `cmp.AllowUnexported` or `protocmp.Transform()`. Two unrelated errors can
+  have the same message. Don't ignore a field or switch to a substring just to
+  get a pass.
 - **Nil, zero and empty.** An `error` holding a typed nil pointer passes `Nil`
   but fails `NoError`. For `v := any(0)`, Testy's `NotZero(t, v)` passes:
   the interface isn't nil. Testify looks at the `int` inside. Check the concrete
@@ -343,7 +349,7 @@ values, not failure messages.
 | `ElementsMatch(t, want, got, opts...)` | The slices have the same elements, including duplicate counts, in any order. Nil and empty match. Options apply to elements. |
 | `HasKey(t, m, key)` | The map contains the key, even if the value is zero |
 | `Contains(t, s, substr)` | The string contains the substring |
-| `JSONEqual(t, want, got, opts...)` | Each string encodes one JSON value and the decoded values compare equal. Object key order doesn't matter, array order does. Numbers compare exactly by default. Options and diffs see the original spelling of each `json.Number`. |
+| `JSONEqual(t, want, got, opts...)` | Each string encodes one JSON value and the decoded values compare equal. Object key order doesn't matter, array order does. Numbers decode as `json.Number` (not `float64`, so `cmpopts.EquateApprox` doesn't match them directly) and compare exactly by default. Options and diffs see the original spelling of each `json.Number`. |
 
 Two more are only in `assert`:
 

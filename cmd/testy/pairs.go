@@ -83,7 +83,9 @@ func runPairs(command string, args []string) error {
 }
 
 type pairs struct {
+	dir        string
 	fileset    *token.FileSet
+	exports    map[string]string
 	imports    types.Importer
 	assertPath string
 	files      []*ast.File
@@ -117,8 +119,13 @@ func loadPairs(dir, base string) (*pairs, error) {
 		return nil, err
 	}
 	checkPath := base + "/check"
-	p := &pairs{fileset: token.NewFileSet(), assertPath: base + "/assert", declared: make(map[string]bool)}
-	exports := make(map[string]string)
+	p := &pairs{
+		dir:        dir,
+		fileset:    token.NewFileSet(),
+		exports:    make(map[string]string),
+		assertPath: base + "/assert",
+		declared:   make(map[string]bool),
+	}
 	var checkPkg, assertPkg pairPackage
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for dec.More() {
@@ -126,7 +133,7 @@ func loadPairs(dir, base string) (*pairs, error) {
 		if err := dec.Decode(&pkg); err != nil {
 			return nil, err
 		}
-		exports[pkg.ImportPath] = pkg.Export
+		p.exports[pkg.ImportPath] = pkg.Export
 		switch pkg.ImportPath {
 		case checkPath:
 			checkPkg = pkg
@@ -135,10 +142,10 @@ func loadPairs(dir, base string) (*pairs, error) {
 		}
 	}
 	p.imports = importer.ForCompiler(p.fileset, "gc", func(name string) (io.ReadCloser, error) {
-		if exports[name] == "" {
+		if p.exports[name] == "" {
 			return nil, fmt.Errorf("no export data for %s; check that its dependencies are installed", name)
 		}
-		return os.Open(exports[name])
+		return os.Open(p.exports[name])
 	})
 	if err := p.loadChecks(checkPath, checkPkg); err != nil {
 		return nil, err
@@ -152,6 +159,29 @@ func loadPairs(dir, base string) (*pairs, error) {
 		}
 	}
 	return p, nil
+}
+
+func (p *pairs) importPackage(importPath string) (*types.Package, error) {
+	if p.exports[importPath] == "" {
+		cmd := exec.Command("go", "list", "-e", "-deps", "-export", "-json=ImportPath,Export", importPath)
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		cmd.Dir = p.dir
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, err
+		}
+		dec := json.NewDecoder(bytes.NewReader(out))
+		for dec.More() {
+			var pkg pairPackage
+			if err := dec.Decode(&pkg); err != nil {
+				return nil, err
+			}
+			if pkg.Export != "" {
+				p.exports[pkg.ImportPath] = pkg.Export
+			}
+		}
+	}
+	return p.imports.Import(importPath)
 }
 
 func (p *pairs) loadChecks(checkPath string, checkPkg pairPackage) error {

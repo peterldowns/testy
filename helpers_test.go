@@ -3,6 +3,10 @@ package testy_test
 import (
 	"errors"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -52,6 +56,36 @@ func TestCommentLiteral(t *testing.T) {
 	outer := testy.Comment(mt, "100% done: %s %%")
 	check.True(testy.Comment(outer, "attempt %d", 2), false)
 	check.Equal(t, "100% done: %s %%: attempt 2: expected true", strings.TrimSpace(mt.message))
+}
+
+func TestCommentHelperFrame(t *testing.T) {
+	_, file, line, _ := runtime.Caller(0)
+	if os.Getenv("TESTY_COMMENT_FRAME_CHILD") == "1" {
+		check.True(testy.Comment(t, "invoice %d", 42), false)
+		return
+	}
+	t.Parallel()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "-test.v", "-test.run=^TestCommentHelperFrame$")
+	cmd.Env = append(os.Environ(), "TESTY_COMMENT_FRAME_CHILD=1")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("expected child test to fail, output:\n%s", out)
+	}
+	want := fmt.Sprintf("%s:%d: invoice 42: expected true", filepath.Base(file), line+2)
+	found := false
+	for _, outLine := range strings.Split(string(out), "\n") {
+		if strings.TrimSpace(outLine) == want {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected failure line %q, got:\n%s", want, out)
+	}
 }
 
 type codedError struct {

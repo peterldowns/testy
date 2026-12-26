@@ -260,6 +260,8 @@ func TestPairBuildConstraints(t *testing.T) {
 		{"custom_linux_amd64.go", "", "//go:build linux && amd64\n\n"},
 		{"custom.go", "//go:build feature\n\n", "//go:build feature\n\n"},
 		{"legacy.go", "// +build feature\n\n", "//go:build feature\n\n"},
+		{"reordered_or.go", "//go:build linux || darwin\n\n", "//go:build darwin || linux\n\n"},
+		{"distributed.go", "//go:build (linux || darwin) && amd64\n\n", "//go:build (amd64 && darwin) || (amd64 && linux)\n\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := pairModule(t, "internal/testy")
@@ -348,6 +350,204 @@ func Other() string { return "" }
 	}
 	if err := runLint(nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPairInactiveImportedBoolAlias(t *testing.T) {
+	t.Setenv("CGO_ENABLED", "0")
+	dir := pairModule(t, "internal/testy")
+	if err := os.Mkdir(filepath.Join(dir, "flags"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "flags/flags.go"), `package flags
+type Flag = bool
+type NotBool int
+type NamedBool bool
+`)
+	if err := os.Mkdir(filepath.Join(dir, "linuxonly"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "linuxonly/linuxonly_linux.go"), `package linuxonly
+type Flag = bool
+`)
+	if err := os.Mkdir(filepath.Join(dir, "mixed"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "mixed/mixed.go"), `package mixed
+type Other int
+`)
+	writeFile(t, filepath.Join(dir, "mixed/mixed_linux.go"), `package mixed
+type Flag = bool
+`)
+	writeFile(t, filepath.Join(dir, "check/common.go"), `package check
+type T interface { Helper(); FailNow() }
+func Always(t T) bool { return true }
+`)
+	writeFile(t, filepath.Join(dir, "assert/common.go"), "package assert\n")
+	if err := runGenerate(nil); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(dir, "assert", pairFile)
+	before := readFile(t, output)
+
+	writeFile(t, filepath.Join(dir, "check/unix.go"), `//go:build linux || darwin
+
+package check
+
+import (
+	"example.com/app/internal/testy/flags"
+	"example.com/app/internal/testy/linuxonly"
+	"example.com/app/internal/testy/mixed"
+	mf "example.com/app/internal/testy/mixed"
+)
+
+func Imported(t T) flags.Flag { return true }
+func TargetOnly(t T) linuxonly.Flag { return true }
+func Mixed(t T) mixed.Flag { return true }
+func MixedAliased(t T) mf.Flag { return true }
+func HelperInt() flags.NotBool { return 0 }
+func HelperNamed() flags.NamedBool { return false }
+func HelperMixed() mixed.Other { return 0 }
+`)
+	writeFile(t, filepath.Join(dir, "check/unix_dot.go"), `//go:build linux || darwin
+
+package check
+
+import (
+	. "example.com/app/internal/testy/mixed"
+	. "example.com/app/internal/testy/flags"
+)
+
+func DotHelper() NotBool { return 0 }
+`)
+	t.Setenv("GOOS", "windows")
+	t.Setenv("GOARCH", "amd64")
+	t.Setenv("GOFLAGS", "")
+	requirePairBuildError(t, "Imported")
+	if readFile(t, output) != before {
+		t.Fatal("modified generated output despite unmatched inactive imported bool alias")
+	}
+
+	writeFile(t, filepath.Join(dir, "assert/unix.go"), `//go:build darwin || linux
+
+package assert
+
+import "example.com/app/internal/testy/check"
+
+func Imported(t check.T) {
+	t.Helper()
+	if !check.Imported(t) {
+		t.FailNow()
+	}
+}
+`)
+	requirePairBuildError(t, "TargetOnly")
+
+	writeFile(t, filepath.Join(dir, "assert/unix.go"), `//go:build darwin || linux
+
+package assert
+
+import "example.com/app/internal/testy/check"
+
+func Imported(t check.T) {
+	t.Helper()
+	if !check.Imported(t) {
+		t.FailNow()
+	}
+}
+
+func TargetOnly(t check.T) {
+	t.Helper()
+	if !check.TargetOnly(t) {
+		t.FailNow()
+	}
+}
+`)
+	requirePairBuildError(t, "Mixed")
+
+	writeFile(t, filepath.Join(dir, "assert/unix.go"), `//go:build darwin || linux
+
+package assert
+
+import "example.com/app/internal/testy/check"
+
+func Imported(t check.T) {
+	t.Helper()
+	if !check.Imported(t) {
+		t.FailNow()
+	}
+}
+
+func TargetOnly(t check.T) {
+	t.Helper()
+	if !check.TargetOnly(t) {
+		t.FailNow()
+	}
+}
+
+func Mixed(t check.T) {
+	t.Helper()
+	if !check.Mixed(t) {
+		t.FailNow()
+	}
+}
+`)
+	requirePairBuildError(t, "MixedAliased")
+
+	writeFile(t, filepath.Join(dir, "assert/unix.go"), `//go:build darwin || linux
+
+package assert
+
+import "example.com/app/internal/testy/check"
+
+func Imported(t check.T) {
+	t.Helper()
+	if !check.Imported(t) {
+		t.FailNow()
+	}
+}
+
+func TargetOnly(t check.T) {
+	t.Helper()
+	if !check.TargetOnly(t) {
+		t.FailNow()
+	}
+}
+
+func Mixed(t check.T) {
+	t.Helper()
+	if !check.Mixed(t) {
+		t.FailNow()
+	}
+}
+
+func MixedAliased(t check.T) {
+	t.Helper()
+	if !check.MixedAliased(t) {
+		t.FailNow()
+	}
+}
+`)
+	if err := runGenerate(nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := runLint(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGenerateRejectsNonCheckPredicate(t *testing.T) {
+	t.Setenv("GOWORK", "off")
+	dir := pairModule(t, "internal/testy")
+	writeFile(t, filepath.Join(dir, "check/check.go"), `package check
+func IsRetryable(err error) bool { return err != nil }
+`)
+	writeFile(t, filepath.Join(dir, "assert/assert.go"), "package assert\n")
+	for _, command := range []string{"generate", "lint"} {
+		err := runPairs(command, nil)
+		if err == nil || !strings.Contains(err.Error(), "check.IsRetryable") || !strings.Contains(err.Error(), "Helper()") {
+			t.Fatalf("%s: expected targeted diagnostic for non-check predicate, got %v", command, err)
+		}
 	}
 }
 

@@ -78,6 +78,9 @@ func renderWrappers(funcs []*types.Func, used map[string]bool) ([]byte, error) {
 		if sig.Params().Len() == 0 {
 			return nil, fmt.Errorf("cannot generate assert.%s: check.%s needs a test parameter", fn.Name(), fn.Name())
 		}
+		if !hasTestMethods(sig.Params().At(0).Type()) {
+			return nil, fmt.Errorf("cannot generate assert.%s: check.%s's first parameter must implement Helper() and FailNow()", fn.Name(), fn.Name())
+		}
 		var typeParams, typeArgs, params, args []string
 		for i := 0; i < sig.TypeParams().Len(); i++ {
 			tp := sig.TypeParams().At(i)
@@ -124,4 +127,19 @@ func brackets(items []string) string {
 		return ""
 	}
 	return "[" + strings.Join(items, ", ") + "]"
+}
+
+func hasTestMethods(t types.Type) bool {
+	for _, name := range []string{"Helper", "FailNow"} {
+		obj, _, _ := types.LookupFieldOrMethod(t, true, nil, name)
+		fn, ok := obj.(*types.Func)
+		if !ok {
+			return false
+		}
+		sig := fn.Type().(*types.Signature)
+		if sig.Params().Len() != 0 || sig.Results().Len() != 0 {
+			return false
+		}
+	}
+	return true
 }
