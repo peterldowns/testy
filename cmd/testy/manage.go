@@ -15,7 +15,10 @@ import (
 	"strings"
 )
 
-const syncManifestName = ".testy-sync.json"
+const (
+	syncManifestName = ".testy-sync.json"
+	syncPendingName  = ".testy-sync.pending"
+)
 
 type syncManifest struct {
 	Version string            `json:"version"`
@@ -28,16 +31,39 @@ type syncChange struct {
 	after  []byte // nil for a deletion
 }
 
+type syncPlan []syncChange
+
+// A fresh transaction creates and removes its marker. Only show the net
+// changes, including removal of a marker left by an interrupted sync.
+func (plan syncPlan) preview() []syncChange {
+	if len(plan) > 1 && path.Base(plan[0].name) == syncPendingName {
+		return plan[1 : len(plan)-1]
+	}
+	return plan
+}
+
+func sameSyncFile(a, b []byte) bool {
+	return (a == nil) == (b == nil) && bytes.Equal(a, b)
+}
+
 func syncHash(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
+}
+
+func validSyncHash(hash string) bool {
+	if len(hash) != 2*sha256.Size {
+		return false
+	}
+	_, err := hex.DecodeString(hash)
+	return err == nil
 }
 
 // The manifest is project input, not authority to remove arbitrary files.
 // Only accept names that sync itself could have produced, never wrappers.
 func validSyncTarget(name string) bool {
 	switch name {
-	case "test_helpers.go", "TESTY_LICENSE", "TESTY_SKILL.md":
+	case "test_helpers.go", "test_helpers_test.go", "TESTY_LICENSE", "TESTY_SKILL.md":
 		return true
 	}
 	if !fs.ValidPath(name) || strings.EqualFold(name, "assert/test_generated.go") {
@@ -68,7 +94,7 @@ func parseSyncManifest(data []byte) (syncManifest, error) {
 		if !validSyncTarget(name) {
 			return manifest, fmt.Errorf("unsafe managed path %q", name)
 		}
-		if _, err := hex.DecodeString(hash); len(hash) != 2*sha256.Size || err != nil {
+		if !validSyncHash(hash) {
 			return manifest, fmt.Errorf("invalid SHA-256 for %q", name)
 		}
 	}
@@ -110,9 +136,23 @@ func readSyncFile(root, name string) ([]byte, error) {
 	return nil, nil
 }
 
+// The marker contains just two SHA-256 lines, never paths or file contents.
+// The target digest binds the version and every freshly rendered path/hash.
+// The manifest on disk must be the original or the already committed target.
+func validateSyncPending(pending, manifest, target []byte) error {
+	previous, next, _ := strings.Cut(string(pending), "\n")
+	if !validSyncHash(previous) || next != syncHash(target)+"\n" {
+		return fmt.Errorf("invalid pending sync or different target; rerun with the same version of testy")
+	}
+	if !bytes.Equal(manifest, target) && previous != syncHash(manifest) {
+		return fmt.Errorf("manifest changed during interrupted sync; restore it before retrying")
+	}
+	return nil
+}
+
 // Plan all writes and deletions before touching the destination. Return the
 // proposed diff even on conflicts, but never apply a plan that has an error.
-func planSync(cfg syncConfig) ([]syncChange, error) {
+func planSync(cfg syncConfig) (syncPlan, error) {
 	if dest, err := cleanDest(cfg.dest); err != nil || dest != cfg.dest {
 		return nil, fmt.Errorf("unsafe sync destination %q", cfg.dest)
 	}
@@ -141,8 +181,28 @@ func planSync(cfg syncConfig) ([]syncChange, error) {
 		}
 	}
 	slices.Sort(names)
+	// MarshalIndent orders map keys deterministically.
+	encoded, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	encoded = append(encoded, '\n')
 
-	var changes []syncChange
+	pendingPath := path.Join(cfg.dest, syncPendingName)
+	pending, err := readSyncFile(cfg.moduleRoot, pendingPath)
+	if err != nil {
+		return nil, err
+	}
+	plan := make(syncPlan, 0, len(names)+3)
+	if pending != nil {
+		if err := validateSyncPending(pending, data, encoded); err != nil {
+			return nil, fmt.Errorf("%s: %w", pendingPath, err)
+		}
+	} else {
+		// Reserve the first write until we know whether anything changed.
+		plan = append(plan, syncChange{name: pendingPath})
+	}
+
 	var conflicts []error
 	seen := make(map[string]string, len(names))
 	for _, name := range names {
@@ -156,7 +216,11 @@ func planSync(cfg syncConfig) ([]syncChange, error) {
 		if err != nil {
 			return nil, err
 		}
-		if before != nil {
+		after := files[name]
+		changed := !sameSyncFile(before, after)
+		// Only a matching transaction can explain a target file that
+		// isn't owned by (or differs from) the original manifest.
+		if before != nil && (pending == nil || changed) {
 			hash, owned := old.Files[name]
 			switch {
 			case !owned:
@@ -165,25 +229,34 @@ func planSync(cfg syncConfig) ([]syncChange, error) {
 				conflicts = append(conflicts, fmt.Errorf("%s has local edits; restore it or move your changes to a custom file", rel))
 			}
 		}
-		after := files[name]
-		if (before == nil) != (after == nil) || !bytes.Equal(before, after) {
-			changes = append(changes, syncChange{name: rel, before: before, after: after})
+		if changed {
+			plan = append(plan, syncChange{name: rel, before: before, after: after})
 		}
 	}
-	// Commit ownership last. MarshalIndent orders map keys deterministically.
-	encoded, err := json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	encoded = append(encoded, '\n')
+	// Commit ownership only after all managed writes and stale deletions.
 	if !bytes.Equal(data, encoded) {
-		changes = append(changes, syncChange{name: manifestPath, before: data, after: encoded})
+		plan = append(plan, syncChange{name: manifestPath, before: data, after: encoded})
 	}
-	return changes, errors.Join(conflicts...)
+	if pending == nil {
+		if len(plan) == 1 {
+			return nil, errors.Join(conflicts...)
+		}
+		pending = []byte(syncHash(data) + "\n" + syncHash(encoded) + "\n")
+		plan[0].after = pending
+	}
+	plan = append(plan, syncChange{name: pendingPath, before: pending})
+	return plan, errors.Join(conflicts...)
 }
 
 func applySync(root string, changes []syncChange) error {
 	for _, change := range changes {
+		current, err := readSyncFile(root, change.name)
+		if err != nil {
+			return err
+		}
+		if !sameSyncFile(current, change.before) {
+			return fmt.Errorf("%s changed during sync; refusing to overwrite it", change.name)
+		}
 		name := filepath.Join(root, filepath.FromSlash(change.name))
 		if change.after == nil {
 			if err := os.Remove(name); err != nil {

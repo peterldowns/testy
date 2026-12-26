@@ -46,6 +46,14 @@ func TestComment(t *testing.T) {
 	check.Equal(t, `request 42: field "name": expected true`, strings.TrimSpace(mt.message))
 }
 
+func TestCommentLiteral(t *testing.T) {
+	t.Parallel()
+	mt := &commentRecorder{}
+	outer := testy.Comment(mt, "100% done: %s %%")
+	check.True(testy.Comment(outer, "attempt %d", 2), false)
+	check.Equal(t, "100% done: %s %%: attempt 2: expected true", strings.TrimSpace(mt.message))
+}
+
 type codedError struct {
 	Code    int
 	Message string

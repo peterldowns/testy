@@ -74,7 +74,8 @@ func runSync(args []string) error {
 		dest:       cleaned,
 		version:    toolVersion(),
 	}
-	changes, err := planSync(cfg)
+	plan, err := planSync(cfg)
+	changes := plan.preview()
 	if *diff {
 		for _, change := range changes {
 			change.printDiff(os.Stdout)
@@ -94,7 +95,7 @@ func runSync(args []string) error {
 		}
 		return fmt.Errorf("%s is out of date; run testy sync %s", cleaned, cleaned)
 	}
-	if err := applySync(root, changes); err != nil {
+	if err := applySync(root, plan); err != nil {
 		return err
 	}
 	fmt.Printf("Synced testy %s into %s\n", cfg.version, cleaned)
@@ -168,31 +169,41 @@ func resolveModule() (root, modulePath string, err error) {
 	return filepath.Dir(mod.GoMod), mod.Path, nil
 }
 
+func syncPackage(name string) bool {
+	return name == "check" || name == "assert" || name == "common"
+}
+
 func syncTarget(source string) string {
 	switch source {
-	case "helpers.go":
-		return "test_helpers.go"
+	case "helpers.go", "helpers_test.go":
+		return "test_" + source
 	case "LICENSE":
 		return "TESTY_LICENSE"
 	case "SKILL.md":
 		return "TESTY_SKILL.md"
-	case "assert/generated.go", "assert/test_generated.go":
+	case "assert/generated.go", "assert/test_generated.go", "assert/generated_test.go", "assert/test_generated_test.go":
 		// assert/test_generated.go belongs exclusively to testy generate.
 		return ""
 	}
-	pkg, _, _ := strings.Cut(source, "/")
-	if (pkg != "check" && pkg != "assert" && pkg != "common") || !strings.HasSuffix(source, ".go") {
+	pkg, file, _ := strings.Cut(source, "/")
+	if !syncPackage(pkg) || strings.Contains(file, "/") || !strings.HasSuffix(file, ".go") ||
+		strings.HasPrefix(file, ".") || strings.HasPrefix(file, "_") {
 		return ""
 	}
-	dir, file := path.Split(source)
-	return dir + "test_" + file
+	return pkg + "/test_" + file
 }
 
 func renderSync(cfg syncConfig) (map[string][]byte, error) {
 	files := make(map[string][]byte)
 	err := fs.WalkDir(cfg.src, ".", func(source string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil {
 			return err
+		}
+		if entry.IsDir() {
+			if source != "." && !syncPackage(source) {
+				return fs.SkipDir
+			}
+			return nil
 		}
 		name := syncTarget(source)
 		if name == "" {

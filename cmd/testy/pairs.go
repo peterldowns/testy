@@ -49,8 +49,9 @@ func runPairs(command string, args []string) error {
 		return err
 	}
 	dir := filepath.Join(root, filepath.FromSlash(dest))
-	filename := filepath.Join(dir, "assert", pairFile)
-	old, err := readGenerated(filename)
+	rel := path.Join(dest, "assert", pairFile)
+	filename := filepath.Join(root, filepath.FromSlash(rel))
+	old, err := readGenerated(root, rel)
 	if err != nil {
 		return err
 	}
@@ -78,7 +79,7 @@ func runPairs(command string, args []string) error {
 	if want == nil {
 		return os.Remove(filename)
 	}
-	return os.WriteFile(filename, want, 0o644)
+	return writeSyncFile(filename, want)
 }
 
 type pairs struct {
@@ -91,11 +92,21 @@ type pairs struct {
 	missing    []*types.Func
 }
 
+type pairPackage struct {
+	ImportPath     string
+	Export         string
+	GoFiles        []string
+	CgoFiles       []string
+	IgnoredGoFiles []string
+	Error          *struct{ Err string }
+}
+
 // Ask Go for the active files and export data, including module replacements
 // and build tags. The old generated file may no longer compile (e.g. a check
 // was deleted), so only import check and rebuild assert from source below.
 func loadPairs(dir, base string) (*pairs, error) {
-	cmd := exec.Command("go", "list", "-e", "-deps", "-export", "-json=ImportPath,Export,GoFiles,Error", "./check", "./assert")
+	cmd := exec.Command("go", "list", "-e", "-deps", "-export", "-json=ImportPath,Export,GoFiles,CgoFiles,IgnoredGoFiles,Error", "./check", "./assert")
+	cmd.Env = append(os.Environ(), "GOWORK=off")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
@@ -108,36 +119,19 @@ func loadPairs(dir, base string) (*pairs, error) {
 	checkPath := base + "/check"
 	p := &pairs{fileset: token.NewFileSet(), assertPath: base + "/assert", declared: make(map[string]bool)}
 	exports := make(map[string]string)
+	var checkPkg, assertPkg pairPackage
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for dec.More() {
-		var pkg struct {
-			ImportPath string
-			Export     string
-			GoFiles    []string
-			Error      *struct{ Err string }
-		}
+		var pkg pairPackage
 		if err := dec.Decode(&pkg); err != nil {
 			return nil, err
 		}
 		exports[pkg.ImportPath] = pkg.Export
-		if pkg.ImportPath == checkPath && pkg.Error != nil {
-			return nil, fmt.Errorf("loading check: %s", pkg.Error.Err)
-		}
-		if pkg.ImportPath != p.assertPath {
-			continue
-		}
-		for _, name := range pkg.GoFiles {
-			if name == pairFile {
-				continue
-			}
-			file, err := parser.ParseFile(p.fileset, filepath.Join(dir, "assert", name), nil, 0)
-			if err != nil {
-				return nil, err
-			}
-			p.files = append(p.files, file)
-			for name := range file.Scope.Objects {
-				p.declared[name] = true
-			}
+		switch pkg.ImportPath {
+		case checkPath:
+			checkPkg = pkg
+		case p.assertPath:
+			assertPkg = pkg
 		}
 	}
 	p.imports = importer.ForCompiler(p.fileset, "gc", func(name string) (io.ReadCloser, error) {
@@ -146,9 +140,32 @@ func loadPairs(dir, base string) (*pairs, error) {
 		}
 		return os.Open(exports[name])
 	})
+	if err := p.loadChecks(checkPath, checkPkg); err != nil {
+		return nil, err
+	}
+	if err := p.loadPairSources(dir, checkPkg, assertPkg); err != nil {
+		return nil, err
+	}
+	for _, fn := range p.checks {
+		if !p.declared[fn.Name()] {
+			p.missing = append(p.missing, fn)
+		}
+	}
+	return p, nil
+}
+
+func (p *pairs) loadChecks(checkPath string, checkPkg pairPackage) error {
+	if checkPkg.Error != nil {
+		// A package consisting entirely of constrained handwritten pairs
+		// may have no active declarations on this target.
+		if len(checkPkg.IgnoredGoFiles) != 0 && strings.Contains(checkPkg.Error.Err, "build constraints exclude all Go files") {
+			return nil
+		}
+		return fmt.Errorf("loading check: %s", checkPkg.Error.Err)
+	}
 	check, err := p.imports.Import(checkPath)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, name := range check.Scope().Names() {
 		fn, ok := check.Scope().Lookup(name).(*types.Func)
@@ -160,11 +177,8 @@ func loadPairs(dir, base string) (*pairs, error) {
 			continue
 		}
 		p.checks = append(p.checks, fn)
-		if !p.declared[name] {
-			p.missing = append(p.missing, fn)
-		}
 	}
-	return p, nil
+	return nil
 }
 
 // Validate the proposed package, not the on-disk one. This also catches

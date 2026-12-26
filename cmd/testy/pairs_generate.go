@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/format"
 	"go/types"
-	"os"
 	"strings"
 )
 
@@ -19,19 +18,9 @@ func generatedStamp(body []byte) string {
 
 // The marker identifies our file, and the digest distinguishes stale output
 // (safe to replace or remove) from local edits (never overwrite).
-func readGenerated(filename string) ([]byte, error) {
-	info, err := os.Lstat(filename)
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", filename)
-	}
-	data, err := os.ReadFile(filename)
-	if err != nil {
+func readGenerated(root, filename string) ([]byte, error) {
+	data, err := readSyncFile(root, filename)
+	if err != nil || data == nil {
 		return nil, err
 	}
 	rest, ok := bytes.CutPrefix(data, []byte(pairHeader))

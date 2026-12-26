@@ -105,6 +105,24 @@ func TestJSONEqual(t *testing.T) {
 	softFailure(t, func(mt common.T) bool { return check.JSONEqual(mt, `null`, `null false`) }, "invalid JSON", "got")
 }
 
+func TestJSONEqualNumberSpellings(t *testing.T) {
+	t.Parallel()
+	softFailure(t, func(mt common.T) bool {
+		return check.JSONEqual(mt, `{"items":[{"code":200,"price":12.50}]}`, `{"items":[{"code":500,"price":8000}]}`)
+	}, "items", "code", "200", "500", "price", "12.50", "8000")
+
+	options := cmp.Options{
+		cmp.Comparer(strings.EqualFold),
+		cmp.Comparer(func(x, y json.Number) bool {
+			return x == y || (x == "12.50" && y == "8000") || (y == "12.50" && x == "8000")
+		}),
+	}
+	check.JSONEqual(t, `["GO",12.50,200]`, `["go",8000,2e2]`, options)
+	softFailure(t, func(mt common.T) bool {
+		return check.JSONEqual(mt, `{"code":200}`, `{"code":500}`, options)
+	}, "code", "200", "500")
+}
+
 func TestKeysSubstringsAndZeroValues(t *testing.T) {
 	t.Parallel()
 	type entries map[int][]string

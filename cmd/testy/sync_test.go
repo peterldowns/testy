@@ -69,6 +69,7 @@ func sampleSync(t *testing.T) (syncConfig, fstest.MapFS) {
 	t.Helper()
 	src := fstest.MapFS{
 		"helpers.go":           {Data: []byte("package testy\n")},
+		"helpers_test.go":      {Data: []byte("package testy_test\n")},
 		"check/foo.go":         {Data: []byte("package check\nconst V = 1\n")},
 		"check/foo_test.go":    {Data: []byte("package check_test\n")},
 		"check/nested/foo.go":  {Data: []byte("package nested\n")},
@@ -78,6 +79,9 @@ func sampleSync(t *testing.T) (syncConfig, fstest.MapFS) {
 		"LICENSE":              {Data: []byte("license\n")},
 		"SKILL.md":             {Data: []byte("migration skill\n")},
 		"embed.go":             {Data: []byte("package testy\n")},
+		"sync_test.go":         {Data: []byte("package testy_test\n")},
+		"generate_test.go":     {Data: []byte("package testy_test\n")},
+		"cli_test.go":          {Data: []byte("package testy_test\n")},
 		"assert/notes.txt":     {Data: []byte("not managed")},
 		"cmd/testy/main.go":    {Data: []byte("package main\n")},
 		"unrelated/helpers.go": {Data: []byte("package unrelated\n")},
@@ -114,7 +118,7 @@ func TestSyncUpgrade(t *testing.T) {
 	}
 	want := []string{
 		"test_helpers.go", "assert/test_foo.go", "check/test_foo.go", "check/test_foo_test.go",
-		"check/nested/test_foo.go", "common/test_t.go", "TESTY_LICENSE", "TESTY_SKILL.md",
+		"test_helpers_test.go", "common/test_t.go", "TESTY_LICENSE", "TESTY_SKILL.md",
 	}
 	if first.Version != "v1.0.0" || len(first.Files) != len(want) {
 		t.Fatalf("unexpected manifest: %+v", first)
@@ -140,7 +144,7 @@ func TestSyncUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	var patch bytes.Buffer
-	for _, change := range changes {
+	for _, change := range changes.preview() {
 		change.printDiff(&patch)
 	}
 	for _, line := range []string{
@@ -198,6 +202,7 @@ func TestSyncRejectsUnsafeManifest(t *testing.T) {
 	for _, name := range []string{
 		"../test_helpers.go", "check/../test_helpers.go", "/foo/test_helpers.go", `check/..\test_helpers.go`,
 		"check/custom.go", "assert/test_generated.go", "assert/test_GENERATED.go", "other/test_file.go",
+		"check/nested/test_foo.go", "test_sync_test.go", "test_generate_test.go",
 	} {
 		body := fmt.Sprintf(`{"version":"v1","files":{%q:%q}}`, name, strings.Repeat("0", 64))
 		writeFile(t, manifest, body)
@@ -215,7 +220,10 @@ func TestSyncRejectsUnsafeManifest(t *testing.T) {
 
 func TestSyncRefusesSymlinks(t *testing.T) {
 	t.Parallel()
-	for _, rel := range []string{"pkg", "pkg/testy", "pkg/testy/check", "pkg/testy/check/test_foo.go", "pkg/testy/" + syncManifestName} {
+	for _, rel := range []string{
+		"pkg", "pkg/testy", "pkg/testy/check", "pkg/testy/check/test_foo.go",
+		"pkg/testy/" + syncManifestName, "pkg/testy/" + syncPendingName,
+	} {
 		cfg, _ := sampleSync(t)
 		name := filepath.Join(cfg.moduleRoot, rel)
 		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {

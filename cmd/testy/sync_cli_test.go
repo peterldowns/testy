@@ -6,8 +6,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/peterldowns/testy"
 )
 
 func TestSyncCLI(t *testing.T) {
@@ -62,6 +65,9 @@ require github.com/google/go-cmp v0.7.0
 	if !strings.Contains(patch, "--- /dev/null\n+++ b/internal/testy/test_helpers.go\n@@ ") || !strings.Contains(patch, "+package testy\n") {
 		t.Errorf("missing creation diff for root helpers")
 	}
+	if strings.Contains(patch, syncPendingName) {
+		t.Error("preview included temporary transaction files")
+	}
 	dir := filepath.Join(root, "internal/testy")
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("read-only commands created the destination: %v", err)
@@ -95,6 +101,29 @@ require github.com/google/go-cmp v0.7.0
 	if readFile(t, filepath.Join(dir, "TESTY_SKILL.md")) != skill || readFile(t, filepath.Join(dir, "TESTY_LICENSE")) != readFile(t, "../../LICENSE") {
 		t.Error("copied skill or license differs from the original")
 	}
+	checkSyncedTree(t, dir)
+
+	// Interrupt a repair after the files are committed but before cleanup.
+	if err := os.Remove(helpers); err != nil {
+		t.Fatal(err)
+	}
+	cfg := syncConfig{
+		src:        testy.Source(),
+		moduleRoot: root,
+		modulePath: "example.com/shop",
+		dest:       "internal/testy",
+		version:    toolVersion(),
+	}
+	interruptSyncAfter(t, cfg, "test_helpers.go")
+	marker := filepath.Join(dir, syncPendingName)
+	pending := readFile(t, marker)
+	for _, flag := range []string{"--check", "--diff"} {
+		if out := cli(false, "sync", flag); !strings.Contains(out, syncPendingName) || readFile(t, marker) != pending {
+			t.Fatalf("%s did not preview pending cleanup: %s", flag, out)
+		}
+	}
+	cli(true, "sync")
+	checkSyncedTree(t, dir)
 
 	// Ensure the copy stands on its own, including the copied package tests.
 	writeFile(t, filepath.Join(root, "consumer_test.go"), `package shop
@@ -112,7 +141,7 @@ func TestConsumer(t *testing.T) {
 	assert.True(ctx, check.Equal(ctx, 42, 42))
 }
 `)
-	cmd := exec.Command("go", "test", "-mod=mod", "-run=^TestConsumer$", "./...")
+	cmd := exec.Command("go", "test", "-mod=mod", "-run=^Test(Consumer|Comment|True|JSONEqual)$", "./...")
 	cmd.Dir, cmd.Env = root, env
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("consumer go test: %v\n%s", err, out)
@@ -125,5 +154,37 @@ func TestConsumer(t *testing.T) {
 	cli(false, "sync")
 	if readFile(t, helpers) != local {
 		t.Fatal("sync overwrote local edits")
+	}
+}
+
+func checkSyncedTree(t *testing.T, dir string) {
+	t.Helper()
+	want := []string{syncManifestName, "TESTY_LICENSE", "TESTY_SKILL.md", "test_helpers.go", "test_helpers_test.go"}
+	for _, pkg := range []string{"assert", "check", "common"} {
+		sources, err := filepath.Glob(filepath.Join("../..", pkg, "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, source := range sources {
+			name := filepath.Base(source)
+			if pkg == "assert" && (name == "generated.go" || name == "test_generated.go") {
+				continue
+			}
+			want = append(want, pkg+"/test_"+name)
+		}
+	}
+	slices.Sort(want)
+	var got []string
+	err := fs.WalkDir(os.DirFS(dir), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err == nil && !entry.IsDir() {
+			got = append(got, name)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("synced tree:\n got %v\nwant %v", got, want)
 	}
 }

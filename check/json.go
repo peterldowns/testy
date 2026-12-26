@@ -27,7 +27,12 @@ func JSONEqual(t common.T, want, got string, opts ...cmp.Option) bool {
 		t.Error(fmt.Sprintf("invalid JSON in got: %v", err))
 		return false
 	}
-	return Equal(t, w, g, opts...)
+	// Ignore only differences in spelling. Unlike a second comparer, Ignore
+	// can coexist with caller comparers, which see the original numbers.
+	equivalent := cmp.FilterValues(func(x, y json.Number) bool {
+		return x != y && normalizeNumber(x) == normalizeNumber(y)
+	}, cmp.Ignore())
+	return Equal(t, w, g, cmp.Options(opts), equivalent)
 }
 
 func decodeJSON(input string) (any, error) {
@@ -40,23 +45,7 @@ func decodeJSON(input string) (any, error) {
 	if strings.Trim(input[dec.InputOffset():], " \t\r\n") != "" {
 		return nil, errors.New("unexpected data after JSON value")
 	}
-	return normalizeNumbers(value), nil
-}
-
-func normalizeNumbers(value any) any {
-	switch v := value.(type) {
-	case []any:
-		for i, child := range v {
-			v[i] = normalizeNumbers(child)
-		}
-	case map[string]any:
-		for key, child := range v {
-			v[key] = normalizeNumbers(child)
-		}
-	case json.Number:
-		return normalizeNumber(v)
-	}
-	return value
+	return value, nil
 }
 
 // Keep a decimal coefficient and exponent instead of expanding powers of ten.
