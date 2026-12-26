@@ -1,21 +1,13 @@
-// Command testy vendors the core testy helper packages (check, assert, and
-// common) into a consuming module's own source tree, so a team can build its
-// own project-specific test-helper package on top of them.
-//
-// Usage:
-//
-//	go run github.com/peterldowns/testy/cmd/testy@latest sync [destination]
-//
-// The destination defaults to pkg/testy and is resolved relative to the root
-// of the Go module you run the command from. Re-running sync refreshes the
-// copied files but never modifies or deletes files you add yourself, so you
-// can keep custom helpers right next to the generated ones.
+// Command testy syncs and maintains project-local test helpers.
 package main
 
 import (
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
-	"runtime/debug"
+
+	testy "github.com/peterldowns/testy"
 )
 
 func main() {
@@ -33,6 +25,20 @@ func run(args []string) error {
 	switch args[0] {
 	case "sync":
 		return runSync(args[1:])
+	case "lint":
+		return runLint(args[1:])
+	case "generate":
+		return runGenerate(args[1:])
+	case "skill":
+		if len(args) != 1 {
+			return fmt.Errorf("skill takes no arguments")
+		}
+		skill, err := fs.ReadFile(testy.Source(), "SKILL.md")
+		if err != nil {
+			return err
+		}
+		_, err = os.Stdout.Write(skill)
+		return err
 	case "version", "-v", "--version":
 		fmt.Println(toolVersion())
 		return nil
@@ -45,27 +51,18 @@ func run(args []string) error {
 	}
 }
 
-func usage(w *os.File) {
-	fmt.Fprint(w, `testy vendors the core testy helper packages into your module.
+func usage(w io.Writer) {
+	fmt.Fprint(w, `Usage:
+  testy sync [--check] [--diff] [destination]
+      Copy testy into your module. --check reports drift without writing;
+      --diff also shows the changes. Both exit nonzero when changes are needed.
+  testy generate [destination]   generate missing assert wrappers
+  testy lint [destination]       check helper signatures and wrappers
+  testy skill                    print the migration skill
+  testy version                  print the CLI version
+  testy help                     show this message
 
-Usage:
-  testy sync [destination]   copy check, assert, and common into destination
-                             (default: pkg/testy, relative to the module root)
-  testy version              print the testy version this tool was built from
-  testy help                 show this message
-
-Typical use:
-  go run github.com/peterldowns/testy/cmd/testy@latest sync pkg/testy
-  go mod tidy
+The destination defaults to internal/testy, relative to the Go module root.
+Run go mod tidy after the first sync. Keep custom helpers outside test_*.go.
 `)
-}
-
-// toolVersion reports the version of the testy module this command was built
-// from. When run via "go run ...@v1.2.3" or a "go install"ed binary it is the
-// module version; during local development it is "(devel)".
-func toolVersion() string {
-	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
-		return bi.Main.Version
-	}
-	return "(devel)"
 }

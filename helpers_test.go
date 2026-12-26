@@ -1,0 +1,70 @@
+package testy_test
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/peterldowns/testy"
+	"github.com/peterldowns/testy/assert"
+	"github.com/peterldowns/testy/check"
+	"github.com/peterldowns/testy/common"
+)
+
+type commentRecorder struct {
+	common.MockT
+	message string
+}
+
+func (r *commentRecorder) Error(args ...any) {
+	r.Fail()
+	r.message = fmt.Sprintln(args...)
+}
+
+type countedString int
+
+func (s *countedString) String() string {
+	*s++
+	return "request"
+}
+
+func TestComment(t *testing.T) {
+	t.Parallel()
+	mt := &commentRecorder{}
+	var calls countedString
+	outer := testy.Comment(mt, "%s %d", &calls, 42)
+	inner := testy.Comment(outer, "field %q", "name")
+	check.True(inner, true)
+	check.Equal(t, countedString(0), calls)
+	assert.True(inner, false)
+	check.Equal(t, countedString(1), calls)
+	check.True(t, inner.Failed())
+	check.True(t, mt.FailedNow())
+	check.Equal(t, `request 42: field "name": expected true`, strings.TrimSpace(mt.message))
+}
+
+type codedError struct {
+	Code    int
+	Message string
+}
+
+func (e *codedError) Error() string { return e.Message }
+
+func TestEquateErrorMessages(t *testing.T) {
+	t.Parallel()
+	a := &codedError{Code: 1, Message: "bad input"}
+	b := &codedError{Code: 2, Message: "bad input"}
+	opt := testy.EquateErrorMessages()
+	check.NotEqual(t, a, b)
+	check.Equal(t, a, b, opt)
+	check.Equal(t, []error{a}, []error{errors.New("bad input")}, opt)
+	check.True(t, cmp.Equal(a, errors.New("bad input"), opt))
+	check.NotEqual(t, []error{a}, []error{errors.New("different")}, opt)
+	var typedNil *codedError
+	check.Equal(t, []error{typedNil}, []error{typedNil}, opt)
+	check.False(t, cmp.Equal([]error{typedNil}, []error{a}, opt))
+	check.False(t, cmp.Equal([]error{nil}, []error{a}, opt))
+}

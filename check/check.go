@@ -2,8 +2,10 @@ package check
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 
 	gocmp "github.com/google/go-cmp/cmp"
 
@@ -52,7 +54,7 @@ func Equal[Type any](t common.T, want Type, got Type, opts ...gocmp.Option) bool
 	if diff == "" {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected want == got\n--- want\n+++ got\n%#v", diff))
+	t.Error(fmt.Sprintf("expected want == got\n--- want\n+++ got\n%s", diff))
 	return false
 }
 
@@ -149,7 +151,114 @@ func NoError(t common.T, err error) bool {
 	if err == nil {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected <nil> error, received %#v", err))
+	t.Error(fmt.Sprintf("expected <nil> error, received %v", err))
+	return false
+}
+
+// ErrorIs passes if err or an error it wraps matches target via errors.Is.
+func ErrorIs(t common.T, err, target error) bool {
+	t.Helper()
+	if errors.Is(err, target) {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected errors.Is(err, target) to be true\n   err: %v\n target: %v", err, target))
+	return false
+}
+
+// NotErrorIs passes if errors.Is(err, target) is false.
+func NotErrorIs(t common.T, err, target error) bool {
+	t.Helper()
+	if !errors.Is(err, target) {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected errors.Is(err, target) to be false\n   err: %v\n target: %v", err, target))
+	return false
+}
+
+// ErrorAs passes if errors.As finds a match and sets target to it.
+func ErrorAs(t common.T, err error, target any) bool {
+	t.Helper()
+	return checkErrorAs(t, err, target, true)
+}
+
+// NotErrorAs passes if errors.As finds no match. On a match it sets target.
+func NotErrorAs(t common.T, err error, target any) bool {
+	t.Helper()
+	return checkErrorAs(t, err, target, false)
+}
+
+func checkErrorAs(t common.T, err error, target any, want bool) bool {
+	t.Helper()
+	ptr := reflect.ValueOf(target)
+	if ptr.Kind() != reflect.Ptr || ptr.IsNil() ||
+		(ptr.Type().Elem().Kind() != reflect.Interface && !ptr.Type().Elem().Implements(reflect.TypeOf((*error)(nil)).Elem())) {
+		t.Error(fmt.Sprintf("expected a non-nil pointer to an error type or interface, received %T", target))
+		return false
+	}
+	if errors.As(err, target) == want {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected errors.As(err, target) to be %t\n   err: %v (%T)\n target type: %s", want, err, err, ptr.Type().Elem()))
+	return false
+}
+
+// EqualError passes if err is non-nil and its message equals message.
+func EqualError(t common.T, err error, message string) bool {
+	t.Helper()
+	if !isNil(err) && err.Error() == message {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected error message %q, received %v", message, err))
+	return false
+}
+
+// ErrorContains passes if err is non-nil and its message contains substr.
+func ErrorContains(t common.T, err error, substr string) bool {
+	t.Helper()
+	if !isNil(err) && strings.Contains(err.Error(), substr) {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected error message to contain %q, received %v", substr, err))
+	return false
+}
+
+// Contains passes if s contains substr.
+func Contains(t common.T, s, substr string) bool {
+	t.Helper()
+	if strings.Contains(s, substr) {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected %q to contain %q", s, substr))
+	return false
+}
+
+// HasKey passes if m contains key, even when the associated value is zero.
+func HasKey[K comparable, V any](t common.T, m map[K]V, key K) bool {
+	t.Helper()
+	if _, ok := m[key]; ok {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected map to contain key %#v", key))
+	return false
+}
+
+// Zero passes if v is the zero value of its type.
+func Zero[Type any](t common.T, v Type) bool {
+	t.Helper()
+	if reflect.ValueOf(&v).Elem().IsZero() {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected zero value, received %#v", v))
+	return false
+}
+
+// NotZero passes if v is not the zero value of its type.
+func NotZero[Type any](t common.T, v Type) bool {
+	t.Helper()
+	if !reflect.ValueOf(&v).Elem().IsZero() {
+		return true
+	}
+	t.Error(fmt.Sprintf("expected non-zero value, received %#v", v))
 	return false
 }
 

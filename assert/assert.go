@@ -121,6 +121,103 @@ func NoError(t common.T, err error) {
 	}
 }
 
+// ErrorIs stops the test unless err matches target via errors.Is.
+func ErrorIs(t common.T, err, target error) {
+	t.Helper()
+	if !check.ErrorIs(t, err, target) {
+		t.FailNow()
+	}
+}
+
+// NotErrorIs stops the test if err matches target via errors.Is.
+func NotErrorIs(t common.T, err, target error) {
+	t.Helper()
+	if !check.NotErrorIs(t, err, target) {
+		t.FailNow()
+	}
+}
+
+// ErrorAs stops the test unless errors.As finds a match and sets target.
+func ErrorAs(t common.T, err error, target any) {
+	t.Helper()
+	if !check.ErrorAs(t, err, target) {
+		t.FailNow()
+	}
+}
+
+// NotErrorAs stops the test if errors.As finds a match and sets target.
+func NotErrorAs(t common.T, err error, target any) {
+	t.Helper()
+	if !check.NotErrorAs(t, err, target) {
+		t.FailNow()
+	}
+}
+
+// EqualError stops the test unless err is non-nil and has the given message.
+func EqualError(t common.T, err error, message string) {
+	t.Helper()
+	if !check.EqualError(t, err, message) {
+		t.FailNow()
+	}
+}
+
+// ErrorContains stops the test unless err is non-nil and its message contains substr.
+func ErrorContains(t common.T, err error, substr string) {
+	t.Helper()
+	if !check.ErrorContains(t, err, substr) {
+		t.FailNow()
+	}
+}
+
+// Contains stops the test unless s contains substr.
+func Contains(t common.T, s, substr string) {
+	t.Helper()
+	if !check.Contains(t, s, substr) {
+		t.FailNow()
+	}
+}
+
+// HasKey stops the test unless m contains key.
+func HasKey[K comparable, V any](t common.T, m map[K]V, key K) {
+	t.Helper()
+	if !check.HasKey(t, m, key) {
+		t.FailNow()
+	}
+}
+
+// Zero stops the test unless v is the zero value of its type.
+func Zero[Type any](t common.T, v Type) {
+	t.Helper()
+	if !check.Zero(t, v) {
+		t.FailNow()
+	}
+}
+
+// NotZero stops the test if v is the zero value of its type.
+func NotZero[Type any](t common.T, v Type) {
+	t.Helper()
+	if !check.NotZero(t, v) {
+		t.FailNow()
+	}
+}
+
+// ElementsMatch stops the test unless want and got have the same elements,
+// including duplicates, in any order. Nil and empty slices match.
+func ElementsMatch[Type any](t common.T, want, got []Type, opts ...gocmp.Option) {
+	t.Helper()
+	if !check.ElementsMatch(t, want, got, opts...) {
+		t.FailNow()
+	}
+}
+
+// JSONEqual stops the test unless want and got encode the same JSON value.
+func JSONEqual(t common.T, want, got string, opts ...gocmp.Option) {
+	t.Helper()
+	if !check.JSONEqual(t, want, got, opts...) {
+		t.FailNow()
+	}
+}
+
 // In passes if want is an element of slice.
 //
 // Otherwise, the test is immediately failed and stopped with t.FailNow().
