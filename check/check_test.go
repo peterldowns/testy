@@ -856,7 +856,7 @@ func (r *recordingT) Error(args ...any) {
 	r.message = fmt.Sprintln(args...)
 }
 
-func softFailure(t *testing.T, run func(common.T) bool, details ...string) string {
+func expectCheckFails(t *testing.T, run func(common.T) bool, details ...string) string {
 	t.Helper()
 	r := &recordingT{}
 	if run(r) || !r.Failed() || r.FailedNow() {
@@ -872,13 +872,13 @@ func softFailure(t *testing.T, run func(common.T) bool, details ...string) strin
 
 func TestFailureFormatting(t *testing.T) {
 	t.Parallel()
-	diff := softFailure(t, func(mt common.T) bool {
+	diff := expectCheckFails(t, func(mt common.T) bool {
 		return check.Equal(mt, []int{1}, []int{2})
 	}, "--- want\n+++ got\n", "1", "2")
 	if strings.Contains(diff, `\n`) {
 		t.Errorf("diff was escaped: %s", diff)
 	}
-	softFailure(t, func(mt common.T) bool {
+	expectCheckFails(t, func(mt common.T) bool {
 		return check.NoError(mt, fmt.Errorf("read failed: %w", io.EOF))
 	}, "read failed: EOF")
 }
