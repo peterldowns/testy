@@ -116,9 +116,12 @@ The timestamps are still different, and the test passes.
   calls `t.Helper()`, calls your check, and calls `t.FailNow()` if it returned
   `false`. You can also write a matching assertion by hand. `testy lint` checks
   signatures, including generic constraints, and reports missing or stale output.
-- For a build-constrained check (including OS or architecture filename
-  suffixes), write the matching assertion by hand with the same constraints.
-  `generate` refuses to put it in the untagged generated file.
+- If you define `check.Status` in `check/status_linux.go`, write `assert.Status`
+  by hand in `assert/status_linux.go`. The same rule applies to architecture
+  suffixes and `//go:build` tags: give both functions the same build constraints.
+  `testy generate` won't put a Linux-only check's wrapper in `assert/test_generated.go`
+  because that file builds everywhere. On macOS, for example, the wrapper would
+  call a function that doesn't exist. `testy lint` checks that the constraints match.
 - `package shop_test` is intentional. `check` imports `shop`, so a test in
   `package shop` can't import `check` without creating a cycle. Use an external
   test package, pass simpler values, or keep the helper local to those tests.
