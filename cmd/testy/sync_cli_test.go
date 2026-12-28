@@ -170,7 +170,7 @@ func checkSyncedTree(t *testing.T, dir string) {
 		}
 		for _, source := range sources {
 			name := filepath.Base(source)
-			if pkg == "assert" && (name == "generated.go" || name == "test_generated.go") {
+			if pkg == "assert" && isReservedGeneratedAssertFile(name) {
 				continue
 			}
 			want = append(want, pkg+"/test_"+name)

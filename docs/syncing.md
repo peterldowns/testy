@@ -112,16 +112,25 @@ The timestamps are still different, and the test passes.
   like `Equal` above, takes care of both. `common.MockT` records failures and
   calls to `FailNow` without stopping your test, for testing your helpers.
 - `testy generate` looks for exported functions in `check` returning a single
-  `bool`. It writes missing wrappers to `assert/test_generated.go`. The wrapper
-  calls `t.Helper()`, calls your check, and calls `t.FailNow()` if it returned
-  `false`. You can also write a matching assertion by hand. `testy lint` checks
-  signatures, including generic constraints, and reports missing or stale output.
-- If you define `check.Status` in `check/status_linux.go`, write `assert.Status`
-  by hand in `assert/status_linux.go`. The same rule applies to architecture
-  suffixes and `//go:build` tags: give both functions the same build constraints.
-  `testy generate` won't put a Linux-only check's wrapper in `assert/test_generated.go`
-  because that file builds everywhere. On macOS, for example, the wrapper would
-  call a function that doesn't exist. `testy lint` checks that the constraints match.
+  `bool`. For each source file in `check` that needs wrappers, it writes a
+  mirroring file `assert/test_generated_<source>` (for example,
+  `check/invoice.go` becomes `assert/test_generated_invoice.go`, and
+  `check/status_linux.go` becomes `assert/test_generated_status_linux.go`).
+  Each wrapper calls `t.Helper()`, calls your check, and calls `t.FailNow()`
+  if it returned `false`.
+- Build constraints from OS/architecture filename suffixes, explicit
+  `//go:build` and legacy `// +build` directives, and implicit `cgo` from
+  `import "C"` are mirrored automatically so Go selects the matching wrappers
+  for each build target—including inactive targets and disjoint same-name
+  checks with different signatures. You can still override any check with a
+  handwritten assertion using matching build constraints. `testy lint`
+  validates types and handwritten signatures for the current build target and
+  reports missing or stale generated files across all sources.
+- Reserve `assert/test_generated.go` and `assert/test_generated_*.go` for
+  `testy generate` (and `test_*.go` across the synced directory for Testy).
+  `testy generate` refuses to overwrite edited or unstamped files in that
+  namespace and cleans up obsolete files it generated (including old
+  `assert/test_generated.go`).
 - `package shop_test` is intentional. `check` imports `shop`, so a test in
   `package shop` can't import `check` without creating a cycle. Use an external
   test package, pass simpler values, or keep the helper local to those tests.

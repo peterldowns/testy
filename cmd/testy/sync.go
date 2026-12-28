@@ -181,11 +181,12 @@ func syncTarget(source string) string {
 		return "TESTY_LICENSE"
 	case "SKILL.md":
 		return "TESTY_SKILL.md"
-	case "assert/generated.go", "assert/test_generated.go", "assert/generated_test.go", "assert/test_generated_test.go":
-		// assert/test_generated.go belongs exclusively to testy generate.
-		return ""
 	}
 	pkg, file, _ := strings.Cut(source, "/")
+	if pkg == "assert" && isReservedGeneratedAssertFile(file) {
+		// assert/test_generated.go and assert/test_generated_*.go belong exclusively to testy generate.
+		return ""
+	}
 	if !syncPackage(pkg) || strings.Contains(file, "/") || !strings.HasSuffix(file, ".go") ||
 		strings.HasPrefix(file, ".") || strings.HasPrefix(file, "_") {
 		return ""
