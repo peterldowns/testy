@@ -1,0 +1,73 @@
+min_version = { soft = "2026.11.16" }
+
+[settings]
+experimental = true
+activate_aggressive = true
+locked = true
+minimum_release_age = "7d"
+lockfile_platforms = ["linux-x64", "macos-arm64"]
+
+# After changing pins, run MISE_LOCKED=0 mise install, then
+# MISE_LOCKED=0 mise lock and mise install.
+[tools]
+# Put the managed linter ahead of any copy installed in GOBIN.
+golangci-lint = "2.14.0"
+go = "1.25.14"
+
+[env]
+_.path = ["./bin"]
+
+[tasks.build]
+description = "Build Go packages"
+run = "go build ./..."
+
+[tasks.test]
+description = "Run Go tests with the race detector"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [ $# -eq 0 ]; then
+  set -- ./...
+fi
+go test -race -count=1 "$@"
+'''
+
+[tasks.lint]
+description = "Check Go code and tests without changing files"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+golangci-lint config verify --config .golangci.yaml
+golangci-lint run --config .golangci.yaml ./...
+'''
+
+[tasks.tidy]
+description = "Tidy Go dependencies"
+run = "go mod tidy"
+
+[tasks.update-version]
+description = "Set VERSION without the v prefix"
+usage = 'arg "<version>" help="New version (e.g. v0.1.0)"'
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ ! $usage_version =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+  echo "Expected a version like v0.1.0" >&2
+  exit 1
+fi
+printf '%s\n' "${usage_version#v}" > VERSION
+'''
+
+[tasks.tag]
+description = "Create a local release tag from VERSION"
+run = '''
+#!/usr/bin/env bash
+set -euo pipefail
+changes=$(git status --porcelain)
+if [[ -n $changes ]]; then
+  echo "Commit or stash changes before tagging" >&2
+  exit 1
+fi
+version=$(cat VERSION)
+git tag "v$version"
+'''
