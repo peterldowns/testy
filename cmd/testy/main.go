@@ -52,7 +52,13 @@ func run(args []string) error {
 }
 
 func usage(w io.Writer) {
-	fmt.Fprint(w, `Usage:
+	fmt.Fprintf(w, `# Docs: https://github.com/peterldowns/testy
+# Version: %s
+
+testy is a tool for maintaining your own internal test helpers library
+based on peterldowns/testy.
+
+Usage:
   testy sync [--check] [--diff] [destination]
       Copy testy into your module. --check reports drift without writing;
       --diff also shows the changes. Both exit nonzero when changes are needed.
@@ -64,5 +70,5 @@ func usage(w io.Writer) {
 
 The destination defaults to internal/testy, relative to the Go module root.
 Run go mod tidy after the first sync. Keep custom helpers outside test_*.go.
-`)
+`, toolVersion())
 }
