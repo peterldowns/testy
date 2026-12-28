@@ -2,6 +2,8 @@ package check_test
 
 import (
 	"fmt"
+	"io"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -842,4 +844,41 @@ func TestFailureMessages(t *testing.T) {
 	check.NotNil(t, nilm)
 	nilm = map[string]string{"hello": "world"}
 	check.Nil(t, nilm)
+}
+
+type recordingT struct {
+	common.MockT
+	message string
+}
+
+func (r *recordingT) Error(args ...any) {
+	r.Fail()
+	r.message = fmt.Sprintln(args...)
+}
+
+func softFailure(t *testing.T, run func(common.T) bool, details ...string) string {
+	t.Helper()
+	r := &recordingT{}
+	if run(r) || !r.Failed() || r.FailedNow() {
+		t.Fatalf("expected a non-fatal failure, got %q", r.message)
+	}
+	for _, detail := range details {
+		if !strings.Contains(r.message, detail) {
+			t.Errorf("missing %q in %q", detail, r.message)
+		}
+	}
+	return r.message
+}
+
+func TestFailureFormatting(t *testing.T) {
+	t.Parallel()
+	diff := softFailure(t, func(mt common.T) bool {
+		return check.Equal(mt, []int{1}, []int{2})
+	}, "--- want\n+++ got\n", "1", "2")
+	if strings.Contains(diff, `\n`) {
+		t.Errorf("diff was escaped: %s", diff)
+	}
+	softFailure(t, func(mt common.T) bool {
+		return check.NoError(mt, fmt.Errorf("read failed: %w", io.EOF))
+	}, "read failed: EOF")
 }

@@ -52,7 +52,7 @@ func Equal[Type any](t common.T, want Type, got Type, opts ...gocmp.Option) bool
 	if diff == "" {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected want == got\n--- want\n+++ got\n%#v", diff))
+	t.Error(fmt.Sprintf("expected want == got\n--- want\n+++ got\n%s", diff))
 	return false
 }
 
@@ -146,10 +146,13 @@ func Error(t common.T, err error) bool {
 // false, and the test continues running.
 func NoError(t common.T, err error) bool {
 	t.Helper()
+	// NoError intentionally checks the error interface itself (err == nil):
+	// in Go, an error interface holding a typed nil (e.g. (*MyError)(nil)) has
+	// a non-nil type descriptor and compares != nil, so it fails NoError.
 	if err == nil {
 		return true
 	}
-	t.Error(fmt.Sprintf("expected <nil> error, received %#v", err))
+	t.Error(fmt.Sprintf("expected <nil> error, received %s", formatError(err)))
 	return false
 }
 
@@ -239,7 +242,23 @@ func NotNil(t common.T, v any) bool {
 	return false
 }
 
-// reflection-based implementation
+// formatError formats err without panicking on a typed nil. Because an error
+// interface holding a typed nil compares != nil, calling err.Error() directly
+// may dereference a nil receiver and panic; checking isNil(err) avoids that
+// while keeping the concrete type visible in diagnostics.
+func formatError(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	if isNil(err) {
+		return fmt.Sprintf("(%T)(nil)", err)
+	}
+	return err.Error()
+}
+
+// isNil reports whether object is nil or holds a typed nil value.
+// reflect.Value.IsNil panics on non-nillable kinds (such as structs, strings,
+// numbers, booleans, and arrays), so the switch guards it by kind.
 func isNil(object any) bool {
 	if object == nil {
 		return true
