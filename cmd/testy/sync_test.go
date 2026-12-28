@@ -68,23 +68,24 @@ const example = "github.com/peterldowns/testy/assert"
 func sampleSync(t *testing.T) (syncConfig, fstest.MapFS) {
 	t.Helper()
 	src := fstest.MapFS{
-		"helpers.go":           {Data: []byte("package testy\n")},
-		"helpers_test.go":      {Data: []byte("package testy_test\n")},
-		"check/foo.go":         {Data: []byte("package check\nconst V = 1\n")},
-		"check/foo_test.go":    {Data: []byte("package check_test\n")},
-		"check/nested/foo.go":  {Data: []byte("package nested\n")},
-		"assert/foo.go":        {Data: []byte("package assert\n")},
-		"assert/generated.go":  {Data: []byte("package assert\n")},
-		"common/t.go":          {Data: []byte("package common\n")},
-		"LICENSE":              {Data: []byte("license\n")},
-		"SKILL.md":             {Data: []byte("migration skill\n")},
-		"embed.go":             {Data: []byte("package testy\n")},
-		"sync_test.go":         {Data: []byte("package testy_test\n")},
-		"generate_test.go":     {Data: []byte("package testy_test\n")},
-		"cli_test.go":          {Data: []byte("package testy_test\n")},
-		"assert/notes.txt":     {Data: []byte("not managed")},
-		"cmd/testy/main.go":    {Data: []byte("package main\n")},
-		"unrelated/helpers.go": {Data: []byte("package unrelated\n")},
+		"helpers.go":              {Data: []byte("package testy\n")},
+		"helpers_test.go":         {Data: []byte("package testy_test\n")},
+		"check/foo.go":            {Data: []byte("package check\nconst V = 1\n")},
+		"check/foo_test.go":       {Data: []byte("package check_test\n")},
+		"check/nested/foo.go":     {Data: []byte("package nested\n")},
+		"assert/foo.go":           {Data: []byte("package assert\n")},
+		"assert/generated.go":     {Data: []byte("package assert\n")},
+		"assert/generated_foo.go": {Data: []byte("package assert\n")},
+		"common/t.go":             {Data: []byte("package common\n")},
+		"LICENSE":                 {Data: []byte("license\n")},
+		"SKILL.md":                {Data: []byte("migration skill\n")},
+		"embed.go":                {Data: []byte("package testy\n")},
+		"sync_test.go":            {Data: []byte("package testy_test\n")},
+		"generate_test.go":        {Data: []byte("package testy_test\n")},
+		"cli_test.go":             {Data: []byte("package testy_test\n")},
+		"assert/notes.txt":        {Data: []byte("not managed")},
+		"cmd/testy/main.go":       {Data: []byte("package main\n")},
+		"unrelated/helpers.go":    {Data: []byte("package unrelated\n")},
 	}
 	return syncConfig{
 		src:        src,
@@ -134,8 +135,10 @@ func TestSyncUpgrade(t *testing.T) {
 	}
 	custom := filepath.Join(dir, "check/company.go")
 	wrappers := filepath.Join(dir, "assert/test_generated.go")
+	constrainedWrappers := filepath.Join(dir, "assert/test_generated_foo_linux.go")
 	writeFile(t, custom, "package check\n")
 	writeFile(t, wrappers, "package assert\n")
+	writeFile(t, constrainedWrappers, "//go:build linux\n\npackage assert\n")
 	src["check/foo.go"].Data = []byte("package check\nconst V = 2\n")
 	delete(src, "check/foo_test.go")
 	cfg.version = "v1.1.0"
@@ -165,7 +168,7 @@ func TestSyncUpgrade(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "check/test_foo_test.go")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("stale test still present: %v", err)
 	}
-	if readFile(t, custom) != "package check\n" || readFile(t, wrappers) != "package assert\n" {
+	if readFile(t, custom) != "package check\n" || readFile(t, wrappers) != "package assert\n" || readFile(t, constrainedWrappers) != "//go:build linux\n\npackage assert\n" {
 		t.Error("sync changed a custom helper or a generated wrapper")
 	}
 	if again, err := planSync(cfg); err != nil || len(again) != 0 {
@@ -201,7 +204,8 @@ func TestSyncRejectsUnsafeManifest(t *testing.T) {
 	manifest := filepath.Join(dir, syncManifestName)
 	for _, name := range []string{
 		"../test_helpers.go", "check/../test_helpers.go", "/foo/test_helpers.go", `check/..\test_helpers.go`,
-		"check/custom.go", "assert/test_generated.go", "assert/test_GENERATED.go", "other/test_file.go",
+		"check/custom.go", "assert/test_generated.go", "assert/test_GENERATED.go",
+		"assert/test_generated_custom.go", "assert/test_GENERATED_abc.go", "other/test_file.go",
 		"check/nested/test_foo.go", "test_sync_test.go", "test_generate_test.go",
 	} {
 		body := fmt.Sprintf(`{"version":"v1","files":{%q:%q}}`, name, strings.Repeat("0", 64))

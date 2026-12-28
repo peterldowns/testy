@@ -66,13 +66,16 @@ func validSyncTarget(name string) bool {
 	case "test_helpers.go", "test_helpers_test.go", "TESTY_LICENSE", "TESTY_SKILL.md":
 		return true
 	}
-	if !fs.ValidPath(name) || strings.EqualFold(name, "assert/test_generated.go") {
+	if !fs.ValidPath(name) {
 		return false
 	}
 	if _, err := cleanDest(name); err != nil {
 		return false
 	}
 	dir, file := path.Split(name)
+	if dir == "assert/" && isReservedGeneratedAssertFile(file) {
+		return false
+	}
 	source, ok := strings.CutPrefix(file, "test_")
 	return ok && source != ".go" && syncTarget(dir+source) == name
 }
@@ -134,6 +137,34 @@ func readSyncFile(root, name string) ([]byte, error) {
 		}
 	}
 	return nil, nil
+}
+
+// Verify every component of a directory path without following symlinks or
+// crossing into a nested Go module.
+func checkSyncDir(root, name string) error {
+	current := root
+	for _, part := range strings.Split(name, "/") {
+		if part == "" || part == "." {
+			continue
+		}
+		current = filepath.Join(current, part)
+		info, err := os.Lstat(current)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to sync through symlink %s", current)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s is not a directory", current)
+		}
+		if _, err := os.Lstat(filepath.Join(current, "go.mod")); err == nil {
+			return fmt.Errorf("refusing to sync into nested module %s", current)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 // The marker contains just two SHA-256 lines, never paths or file contents.
