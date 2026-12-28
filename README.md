@@ -35,6 +35,8 @@ code, or clicking through the go.dev docs.
 
 ## API
 
+Each of these methods is available in both `check` and `assert`.
+
 - `True(t, x)` checks if `x == true`
 - `False(t, x)` checks if `x == false`
 - `Equal(t, want, got)` checks if its arguments are equal using [go-cmp](https://github.com/google/go-cmp)
@@ -43,23 +45,50 @@ code, or clicking through the go.dev docs.
 - `LessThanOrEqual(t, small, big)` checks if `small <= big`
 - `GreaterThan(t, big, small)` checks if `big > small`
 - `GreaterThanOrEqual(t, big, small)` checks if `big >= small`
-- `Error(t, err)` checks if `err == nil`
-- `NoError(t, err)` checks if `err != nil`
+- `Error(t, err)` checks if `err != nil`
+- `NoError(t, err)` checks if `err == nil`
+- `ErrorIs(t, err, target)` and `NotErrorIs(t, err, target)` check whether `err` matches `target` using `errors.Is`, including wrapped errors.
+- `ErrorAs(t, err, &target)` and `NotErrorAs(t, err, &target)` use `errors.As` to look for an error assignable to `target`. A match sets `target` even when it makes `NotErrorAs` fail.
+- `EqualError(t, err, message)` and `NotEqualError(t, err, message)` compare the entire error message.
+- `ErrorContains(t, err, substr)` and `NotErrorContains(t, err, substr)` look for a substring in the error message. All four message checks require a non-nil error, not a typed nil.
+- `Contains(t, s, substr)` and `NotContains(t, s, substr)` check for a substring in a string.
+- `HasKey(t, m, key)` and `NotHasKey(t, m, key)` check for a key in a map, even if its value is zero.
 - `In(t, item, slice)` checks if `item in slice` using [go-cmp](https://github.com/google/go-cmp)
 - `NotIn(t, item, slice)` checks if `item not in slice` using [go-cmp](https://github.com/google/go-cmp)
+- `ElementsMatch(t, want, got)` and `NotElementsMatch(t, want, got)` compare slices in any order. Duplicates count: `[1, 1, 2]` matches `[2, 1, 1]` but not `[1, 2]`. Nil and empty slices match.
+- `JSONEqual(t, want, got)` and `NotJSONEqual(t, want, got)` compare two JSON strings. Object key order doesn't matter, array order does, and numbers are compared exactly. Invalid JSON fails both checks.
+- `Zero(t, val)` and `NotZero(t, val)` compare `val` to the zero value of its static type. For example, a nil slice is zero but an empty, allocated slice isn't.
 - `Nil(t, val)` checks if `val == nil` using reflection to support any nilable value.
 - `NotNil(t, val)` checks if `val != nil` using reflection to support any nilable value.
+
+You can pass `cmp.Option` arguments to `Equal`, `In`, `ElementsMatch`, `JSONEqual`
+and their negations. For example, if you're comparing structs containing errors,
+use `cmpopts.EquateErrors()` to match errors using `errors.Is`, or
+`testy.EquateErrorMessages()` if you only care about the text of each error.
 
 ```go
 package api_test
 
 import (
 	"fmt"
+	"io"
 	"testing"
 
+	"github.com/peterldowns/testy"
 	"github.com/peterldowns/testy/assert"
 	"github.com/peterldowns/testy/check"
 )
+
+func TestErrors(t *testing.T) {
+	err := fmt.Errorf("read invoice: %w", io.EOF)
+	assert.ErrorIs(t, err, io.EOF)
+	check.ErrorContains(t, err, "read invoice")
+
+	type result struct{ Err error }
+	want := result{Err: fmt.Errorf("read invoice: EOF")}
+	got := result{Err: err}
+	check.Equal(t, want, got, testy.EquateErrorMessages())
+}
 
 func TestChecks(t *testing.T) {
 	t.Parallel()
