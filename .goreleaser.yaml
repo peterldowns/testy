@@ -1,0 +1,22 @@
+version: 2
+project_name: testy
+
+builds:
+  - main: ./cmd/testy
+    binary: testy
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.releaseVersion={{ .Tag }}{{ if .IsSnapshot }}-snapshot-{{ .ShortCommit }}{{ end }}
+
+archives:
+  - formats: [binary]
+    name_template: 'testy-{{ .Os }}-{{ .Arch }}'
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256

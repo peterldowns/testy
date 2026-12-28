@@ -13,13 +13,14 @@ lockfile_platforms = ["linux-x64", "macos-arm64"]
 # Put the managed linter ahead of any copy installed in GOBIN.
 golangci-lint = "2.16.0"
 go = "1.27.5"
+goreleaser = "2.20.7"
 
 [env]
 _.path = ["./bin"]
 
 [tasks.build]
-description = "Build Go packages"
-run = "go build ./..."
+description = "Build testy"
+run = "go build -o bin/testy ./cmd/testy"
 
 [tasks.test]
 description = "Run Go tests with the race detector"
@@ -32,11 +33,16 @@ run = '''
 set -euo pipefail
 golangci-lint config verify --config .golangci.yaml
 golangci-lint run --config .golangci.yaml ./...
+go run ./cmd/testy lint .
 '''
 
 [tasks.tidy]
 description = "Tidy Go dependencies"
 run = "go mod tidy"
+
+[tasks.snapshot]
+description = "Build a local release snapshot"
+run = "goreleaser release --snapshot --clean"
 
 [tasks.update-version]
 description = "Set VERSION without the v prefix"
