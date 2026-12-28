@@ -4,7 +4,15 @@ import (
 	"reflect"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 )
+
+// EquateErrors returns [cmpopts.EquateErrors], comparing errors with errors.Is
+// in either direction, even when nested inside structs or other values. Use
+// [EquateErrorMessages] to compare error text instead.
+func EquateErrors() cmp.Option {
+	return cmpopts.EquateErrors()
+}
 
 // EquateErrorMessages compares errors by message, even when their concrete
 // types differ or they are nested inside other values. Typed nil errors only

@@ -63,8 +63,8 @@ Each of these methods is available in both `check` and `assert`.
 
 You can pass `cmp.Option` arguments to `Equal`, `In`, `ElementsMatch`, `JSONEqual`
 and their negations. For example, if you're comparing structs containing errors,
-use `cmpopts.EquateErrors()` to match errors using `errors.Is`, or
-`testy.EquateErrorMessages()` if you only care about the text of each error.
+use `testy.EquateErrors()` to match errors with `errors.Is` in either direction,
+or `testy.EquateErrorMessages()` if you only care about the text of each error.
 
 ```go
 package api_test
@@ -85,8 +85,9 @@ func TestErrors(t *testing.T) {
 	check.ErrorContains(t, err, "read invoice")
 
 	type result struct{ Err error }
-	want := result{Err: fmt.Errorf("read invoice: EOF")}
 	got := result{Err: err}
+	check.Equal(t, result{Err: io.EOF}, got, testy.EquateErrors())
+	want := result{Err: fmt.Errorf("read invoice: EOF")}
 	check.Equal(t, want, got, testy.EquateErrorMessages())
 }
 
