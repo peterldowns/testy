@@ -11,8 +11,8 @@ lockfile_platforms = ["linux-x64", "macos-arm64"]
 # MISE_LOCKED=0 mise lock and mise install.
 [tools]
 # Put the managed linter ahead of any copy installed in GOBIN.
-golangci-lint = "2.14.0"
-go = "1.25.14"
+golangci-lint = "2.16.0"
+go = "1.27.5"
 
 [env]
 _.path = ["./bin"]
@@ -23,14 +23,7 @@ run = "go build ./..."
 
 [tasks.test]
 description = "Run Go tests with the race detector"
-run = '''
-#!/usr/bin/env bash
-set -euo pipefail
-if [ $# -eq 0 ]; then
-  set -- ./...
-fi
-go test -race -count=1 "$@"
-'''
+run = "go test -race ./..."
 
 [tasks.lint]
 description = "Check Go code and tests without changing files"
